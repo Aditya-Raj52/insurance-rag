@@ -9,8 +9,14 @@ st.set_page_config(page_title="Insurance Policy Q&A", page_icon="📑", layout="
 def get_rag_engine():
     return InsuranceRAG()
 
-# Check for API key (from Streamlit Secrets or Environment Variables)
-groq_key = os.getenv("GROQ_API_KEY") or st.secrets.get("GROQ_API_KEY", "")
+# Check for API key (from Environment Variables or Streamlit Secrets)
+groq_key = os.getenv("GROQ_API_KEY", "")
+if not groq_key:
+    try:
+        groq_key = st.secrets.get("GROQ_API_KEY", "")
+    except Exception:
+        groq_key = ""
+
 if not groq_key:
     st.error("GROQ_API_KEY is not set! Please add it in Streamlit app secrets.")
     st.stop()
