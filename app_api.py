@@ -1,16 +1,21 @@
 import os
 import shutil
-from fastapi import FastAPI, UploadFile, File, HTTPException
-from pydantic import BaseModel
 from typing import List
+from fastapi import FastAPI, UploadFile, File, HTTPException
+from fastapi.responses import FileResponse
+from pydantic import BaseModel, Field
 from rag_engine import InsuranceRAG
+
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+INDEX_HTML_PATH = os.path.join(BASE_DIR, "static", "index.html")
 
 app = FastAPI(title="Insurance Policy RAG API", version="1.0.0")
 rag = InsuranceRAG()
 
+
 class AskRequest(BaseModel):
     question: str
-    top_k: int = 5
+    top_k: int = Field(default=5, ge=1, le=20)
 
 class SourceItem(BaseModel):
     source: str
@@ -22,23 +27,42 @@ class AskResponse(BaseModel):
     answer: str
     sources: List[SourceItem]
 
+@app.get("/", include_in_schema=False)
+async def serve_ui():
+    if not os.path.exists(INDEX_HTML_PATH):
+        raise HTTPException(status_code=404, detail="Frontend UI not found.")
+    return FileResponse(INDEX_HTML_PATH)
+
+
+@app.get("/health")
+async def health():
+    documents = sorted({r.get("source", "") for r in rag.records if r.get("source")})
+    return {
+        "status": "ok",
+        "chunks_indexed": len(rag.records),
+        "documents": documents,
+    }
+
+
 @app.post("/ingest")
 async def ingest_document(file: UploadFile = File(...)):
-    if not file.filename.endswith(".pdf"):
+    filename = os.path.basename(file.filename or "")
+    if not filename.lower().endswith(".pdf"):
         raise HTTPException(status_code=400, detail="Only PDF files are supported.")
-    
+
     os.makedirs("./temp_uploads", exist_ok=True)
-    temp_path = os.path.join("./temp_uploads", file.filename)
-    
+    temp_path = os.path.join("./temp_uploads", filename)
+
     try:
         with open(temp_path, "wb") as buffer:
             shutil.copyfileobj(file.file, buffer)
-        
+
         chunk_count = rag.ingest_pdf(temp_path)
         return {
             "status": "success",
-            "filename": file.filename,
-            "chunks_ingested": chunk_count
+            "filename": filename,
+            "chunks_ingested": chunk_count,
+            "total_chunks": len(rag.records),
         }
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))

@@ -1,0 +1,574 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Insurance Policy Q&amp;A Assistant</title>
+  <style>
+    :root {
+      --bg: #0b1120;
+      --surface: #111827;
+      --surface-2: #1e293b;
+      --border: #2b3648;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --accent-hover: #0ea5e9;
+      --success: #22c55e;
+      --error: #ef4444;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+
+    .layout {
+      max-width: 1180px;
+      margin: 0 auto;
+      padding: 28px 20px 48px;
+      display: grid;
+      grid-template-columns: 320px 1fr;
+      gap: 24px;
+    }
+
+    @media (max-width: 860px) {
+      .layout { grid-template-columns: 1fr; }
+    }
+
+    .header {
+      grid-column: 1 / -1;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      padding-bottom: 16px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .header h1 {
+      margin: 0;
+      font-size: 1.6rem;
+      letter-spacing: -0.02em;
+    }
+
+    .subtitle {
+      margin: 4px 0 0;
+      color: var(--muted);
+      font-size: 0.92rem;
+    }
+
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 12px;
+      border-radius: 999px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      font-size: 0.85rem;
+      color: var(--muted);
+    }
+
+    .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--success);
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 20px;
+    }
+
+    .card h2 {
+      margin: 0 0 14px;
+      font-size: 1.05rem;
+    }
+
+    .upload-zone {
+      border: 1.5px dashed var(--border);
+      border-radius: 10px;
+      padding: 18px 14px;
+      text-align: center;
+      background: rgba(30, 41, 59, 0.45);
+      cursor: pointer;
+      transition: border-color 0.15s ease;
+    }
+
+    .upload-zone:hover, .upload-zone.dragover {
+      border-color: var(--accent);
+    }
+
+    .upload-zone input[type="file"] {
+      display: none;
+    }
+
+    .file-name {
+      margin-top: 8px;
+      font-size: 0.85rem;
+      color: var(--accent);
+      word-break: break-all;
+    }
+
+    button {
+      font-family: inherit;
+      font-size: 0.95rem;
+      font-weight: 600;
+      border: none;
+      border-radius: 8px;
+      padding: 10px 16px;
+      cursor: pointer;
+      transition: background 0.15s ease, opacity 0.15s ease;
+    }
+
+    button:disabled {
+      opacity: 0.55;
+      cursor: not-allowed;
+    }
+
+    .btn-primary {
+      background: var(--accent);
+      color: #082f49;
+    }
+
+    .btn-primary:hover:not(:disabled) {
+      background: var(--accent-hover);
+    }
+
+    .btn-full {
+      width: 100%;
+      margin-top: 12px;
+    }
+
+    .divider {
+      height: 1px;
+      background: var(--border);
+      margin: 18px 0;
+    }
+
+    label.slider-label {
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.9rem;
+      color: var(--muted);
+      margin-bottom: 6px;
+    }
+
+    input[type="range"] {
+      width: 100%;
+      accent-color: var(--accent);
+    }
+
+    .doc-list {
+      margin: 8px 0 0;
+      padding-left: 18px;
+      color: var(--muted);
+      font-size: 0.85rem;
+    }
+
+    .query-row {
+      display: flex;
+      gap: 10px;
+    }
+
+    @media (max-width: 600px) {
+      .query-row { flex-direction: column; }
+    }
+
+    input[type="text"] {
+      flex: 1;
+      background: var(--surface-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 11px 14px;
+      font-size: 0.95rem;
+      outline: none;
+    }
+
+    input[type="text"]:focus {
+      border-color: var(--accent);
+    }
+
+    .samples {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 12px;
+    }
+
+    .chip {
+      background: var(--surface-2);
+      color: var(--muted);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 5px 11px;
+      font-size: 0.8rem;
+      font-weight: 500;
+    }
+
+    .chip:hover {
+      color: var(--text);
+      border-color: var(--accent);
+    }
+
+    .status {
+      margin-top: 12px;
+      padding: 10px 12px;
+      border-radius: 8px;
+      font-size: 0.88rem;
+      display: none;
+    }
+
+    .status.ok {
+      display: block;
+      background: rgba(34, 197, 94, 0.14);
+      border: 1px solid rgba(34, 197, 94, 0.35);
+      color: #86efac;
+    }
+
+    .status.err {
+      display: block;
+      background: rgba(239, 68, 68, 0.14);
+      border: 1px solid rgba(239, 68, 68, 0.35);
+      color: #fca5a5;
+    }
+
+    .answer-box {
+      margin-top: 20px;
+      padding: 18px;
+      border-radius: 10px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      white-space: pre-wrap;
+      display: none;
+    }
+
+    .answer-box h3 {
+      margin: 0 0 8px;
+      font-size: 0.95rem;
+      color: var(--accent);
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+
+    .citations {
+      margin-top: 20px;
+      display: none;
+    }
+
+    .citations h3 {
+      margin: 0 0 10px;
+      font-size: 1rem;
+    }
+
+    details {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 14px;
+      margin-bottom: 10px;
+    }
+
+    summary {
+      cursor: pointer;
+      font-weight: 600;
+      font-size: 0.9rem;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .score-badge {
+      font-size: 0.78rem;
+      font-weight: 600;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: rgba(56, 189, 248, 0.15);
+      color: var(--accent);
+      white-space: nowrap;
+    }
+
+    .clause-text {
+      margin-top: 10px;
+      padding-top: 10px;
+      border-top: 1px solid var(--border);
+      color: #cbd5e1;
+      font-size: 0.88rem;
+      white-space: pre-wrap;
+    }
+  </style>
+</head>
+<body>
+  <main class="layout">
+    <header class="header">
+      <div>
+        <h1>Insurance Policy Q&amp;A Assistant</h1>
+        <p class="subtitle">FastAPI + FastEmbed (BAAI/bge-small-en-v1.5) + Groq</p>
+      </div>
+      <div class="pill" id="indexPill">
+        <span class="dot" id="healthDot"></span>
+        <span id="indexStats">Checking index...</span>
+      </div>
+    </header>
+
+    <aside class="card">
+      <h2>Document Upload</h2>
+      <label class="upload-zone" id="dropZone">
+        <input type="file" id="pdfInput" accept=".pdf,application/pdf" />
+        <div>Click or drop a policy PDF here</div>
+        <div class="file-name" id="selectedFileName">No file selected</div>
+      </label>
+      <button class="btn-primary btn-full" id="ingestBtn" disabled>Ingest Document</button>
+      <div class="status" id="ingestStatus"></div>
+
+      <div class="divider"></div>
+
+      <label class="slider-label" for="topK">
+        <span>Retrieval Top-K Chunks</span>
+        <strong id="topKVal">5</strong>
+      </label>
+      <input type="range" id="topK" min="1" max="8" value="5" />
+
+      <div class="divider"></div>
+      <div style="font-size: 0.88rem; color: var(--muted);">Indexed documents</div>
+      <ul class="doc-list" id="docList">
+        <li>Loading...</li>
+      </ul>
+    </aside>
+
+    <section class="card">
+      <h2>Ask a Policy Question</h2>
+      <div class="query-row">
+        <input
+          type="text"
+          id="questionInput"
+          placeholder="e.g., What is the waiting period for pre-existing diseases?"
+        />
+        <button class="btn-primary" id="askBtn">Search Policy</button>
+      </div>
+
+      <div class="samples">
+        <button type="button" class="chip" data-q="What is the grace period for premium payment?">Grace period</button>
+        <button type="button" class="chip" data-q="What is the waiting period for pre-existing diseases?">Pre-existing waiting period</button>
+        <button type="button" class="chip" data-q="Is cataract surgery covered under daycare procedures?">Cataract coverage</button>
+      </div>
+
+      <div class="status" id="askStatus"></div>
+
+      <div class="answer-box" id="answerBox">
+        <h3>Answer</h3>
+        <div id="answerText"></div>
+      </div>
+
+      <div class="citations" id="citationsBox">
+        <h3>Retrieved Citations &amp; Evidence</h3>
+        <div id="citationsList"></div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const pdfInput = document.getElementById("pdfInput");
+    const dropZone = document.getElementById("dropZone");
+    const selectedFileName = document.getElementById("selectedFileName");
+    const ingestBtn = document.getElementById("ingestBtn");
+    const ingestStatus = document.getElementById("ingestStatus");
+    const topKInput = document.getElementById("topK");
+    const topKVal = document.getElementById("topKVal");
+    const questionInput = document.getElementById("questionInput");
+    const askBtn = document.getElementById("askBtn");
+    const askStatus = document.getElementById("askStatus");
+    const answerBox = document.getElementById("answerBox");
+    const answerText = document.getElementById("answerText");
+    const citationsBox = document.getElementById("citationsBox");
+    const citationsList = document.getElementById("citationsList");
+    const indexStats = document.getElementById("indexStats");
+    const healthDot = document.getElementById("healthDot");
+    const docList = document.getElementById("docList");
+
+    let selectedFile = null;
+
+    function setStatus(el, msg, type) {
+      el.textContent = msg;
+      el.className = `status ${type}`;
+    }
+
+    function clearStatus(el) {
+      el.textContent = "";
+      el.className = "status";
+    }
+
+    async function refreshHealth() {
+      try {
+        const res = await fetch("/health");
+        if (!res.ok) throw new Error("Health check failed");
+        const data = await res.json();
+        indexStats.textContent = `${data.chunks_indexed} chunks indexed`;
+        healthDot.style.background = "var(--success)";
+        docList.innerHTML = "";
+        if (!data.documents || data.documents.length === 0) {
+          const li = document.createElement("li");
+          li.textContent = "None yet — upload a PDF above";
+          docList.appendChild(li);
+        } else {
+          data.documents.forEach((doc) => {
+            const li = document.createElement("li");
+            li.textContent = doc;
+            docList.appendChild(li);
+          });
+        }
+      } catch (err) {
+        indexStats.textContent = "Backend unreachable";
+        healthDot.style.background = "var(--error)";
+      }
+    }
+
+    function selectFile(file) {
+      if (!file) return;
+      selectedFile = file;
+      selectedFileName.textContent = file.name;
+      ingestBtn.disabled = false;
+      clearStatus(ingestStatus);
+    }
+
+    pdfInput.addEventListener("change", (e) => selectFile(e.target.files[0]));
+
+    dropZone.addEventListener("dragover", (e) => {
+      e.preventDefault();
+      dropZone.classList.add("dragover");
+    });
+    dropZone.addEventListener("dragleave", () => dropZone.classList.remove("dragover"));
+    dropZone.addEventListener("drop", (e) => {
+      e.preventDefault();
+      dropZone.classList.remove("dragover");
+      if (e.dataTransfer.files.length > 0) {
+        selectFile(e.dataTransfer.files[0]);
+      }
+    });
+
+    topKInput.addEventListener("input", () => {
+      topKVal.textContent = topKInput.value;
+    });
+
+    ingestBtn.addEventListener("click", async () => {
+      if (!selectedFile) return;
+      ingestBtn.disabled = true;
+      ingestBtn.textContent = "Indexing PDF...";
+      clearStatus(ingestStatus);
+
+      const formData = new FormData();
+      formData.append("file", selectedFile);
+
+      try {
+        const res = await fetch("/ingest", { method: "POST", body: formData });
+        const data = await res.json();
+        if (!res.ok) {
+          throw new Error(data.detail || "Ingestion failed");
+        }
+        setStatus(
+          ingestStatus,
+          `Ingested ${data.chunks_ingested} chunks from "${data.filename}".`,
+          "ok"
+        );
+        await refreshHealth();
+      } catch (err) {
+        setStatus(ingestStatus, err.message || "Upload failed.", "err");
+      } finally {
+        ingestBtn.disabled = false;
+        ingestBtn.textContent = "Ingest Document";
+      }
+    });
+
+    async function askQuestion() {
+      const question = questionInput.value.trim();
+      if (!question) {
+        setStatus(askStatus, "Please enter a question first.", "err");
+        return;
+      }
+
+      clearStatus(askStatus);
+      askBtn.disabled = true;
+      askBtn.textContent = "Analyzing...";
+      answerBox.style.display = "none";
+      citationsBox.style.display = "none";
+
+      try {
+        const res = await fetch("/ask", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            question,
+            top_k: Number(topKInput.value)
+          })
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          throw new Error(data.detail || "Request failed");
+        }
+
+        answerText.textContent = data.answer;
+        answerBox.style.display = "block";
+
+        citationsList.innerHTML = "";
+        if (data.sources && data.sources.length > 0) {
+          data.sources.forEach((src, idx) => {
+            const details = document.createElement("details");
+            if (idx === 0) details.open = true;
+
+            const summary = document.createElement("summary");
+            const title = document.createElement("span");
+            title.textContent = `Clause ${idx + 1}: ${src.source} (Page ${src.page})`;
+
+            const badge = document.createElement("span");
+            badge.className = "score-badge";
+            badge.textContent = `Similarity: ${Number(src.similarity).toFixed(3)}`;
+
+            summary.appendChild(title);
+            summary.appendChild(badge);
+
+            const body = document.createElement("div");
+            body.className = "clause-text";
+            body.textContent = src.text;
+
+            details.appendChild(summary);
+            details.appendChild(body);
+            citationsList.appendChild(details);
+          });
+          citationsBox.style.display = "block";
+        }
+      } catch (err) {
+        setStatus(askStatus, err.message || "Failed to reach backend.", "err");
+      } finally {
+        askBtn.disabled = false;
+        askBtn.textContent = "Search Policy";
+      }
+    }
+
+    askBtn.addEventListener("click", askQuestion);
+    questionInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") askQuestion();
+    });
+
+    document.querySelectorAll(".chip").forEach((chip) => {
+      chip.addEventListener("click", () => {
+        questionInput.value = chip.dataset.q;
+        askQuestion();
+      });
+    });
+
+    refreshHealth();
+  </script>
+</body>
+</html>
