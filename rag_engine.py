@@ -36,8 +36,17 @@ class InsuranceRAG:
         self.db_file = db_file
         self.similarity_threshold = similarity_threshold
         
-        # 1. Local CPU embedding model (lightweight ONNX runtime)
-        self.embed_model = TextEmbedding(model_name="BAAI/bge-small-en-v1.5")
+        # 1. Local CPU embedding model (lightweight ONNX runtime; cap threads for cloud containers)
+        os.environ.setdefault("OMP_NUM_THREADS", "1")
+        os.environ.setdefault("TOKENIZERS_PARALLELISM", "false")
+        os.environ.setdefault("HF_HUB_DISABLE_SHARED_BLOBS", "1")
+        self.embed_model = TextEmbedding(
+            model_name="BAAI/bge-small-en-v1.5",
+            threads=1,
+            providers=["CPUExecutionProvider"],
+            cuda=False,
+            lazy_load=True,
+        )
         
         # 2. Groq LLM client
         api_key = os.getenv("GROQ_API_KEY")
