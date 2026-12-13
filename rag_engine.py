@@ -1,12 +1,20 @@
 import os
 import re
-import gc
 import json
 import math
+from collections import Counter
 from typing import List, Dict, Any, Tuple
 import pymupdf
-from fastembed import TextEmbedding
 from groq import Groq, AuthenticationError, PermissionDeniedError
+
+_STOPWORDS = frozenset({
+    "a", "an", "and", "are", "as", "at", "be", "by", "for", "from", "has",
+    "have", "in", "is", "it", "of", "on", "or", "that", "the", "this", "to",
+    "was", "were", "will", "with", "what", "which", "who", "whom", "whose",
+    "when", "where", "why", "how", "does", "do", "did", "can", "could", "would",
+    "should", "may", "might", "shall", "under", "about", "into", "if", "my",
+    "your", "our", "their", "his", "her", "its", "any", "all", "no", "not",
+})
 
 
 def load_env_file(env_path: str = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".env")) -> None:
@@ -32,37 +40,75 @@ def load_env_file(env_path: str = os.path.join(os.path.dirname(os.path.abspath(_
 load_env_file()
 
 class InsuranceRAG:
-    def __init__(self, db_file: str = "vector_store.json", similarity_threshold: float = 0.40):
+    def __init__(self, db_file: str = "vector_store.json", similarity_threshold: float = 0.08):
         load_env_file()
         self.db_file = db_file
         self.similarity_threshold = similarity_threshold
-        
-        # 1. Local CPU embedding model (lightweight ONNX runtime; cap threads for cloud containers)
-        os.environ.setdefault("OMP_NUM_THREADS", "1")
-        os.environ.setdefault("TOKENIZERS_PARALLELISM", "false")
-        os.environ.setdefault("HF_HUB_DISABLE_SHARED_BLOBS", "1")
-        self.embed_model = TextEmbedding(
-            model_name="BAAI/bge-small-en-v1.5",
-            threads=1,
-            providers=["CPUExecutionProvider"],
-            cuda=False,
-            lazy_load=True,
-        )
-        
-        # 2. Groq LLM client
+
+        # Groq LLM client
         api_key = os.getenv("GROQ_API_KEY")
         if not api_key:
             raise ValueError("GROQ_API_KEY environment variable is not set.")
         self.groq_client = Groq(api_key=api_key)
-        
+
         self.records: List[Dict[str, Any]] = self._load_db()
+        self._doc_freq: Counter = Counter()
+        self._doc_vecs: List[Dict[str, float]] = []
+        self._doc_norms: List[float] = []
+        self._rebuild_index()
+
+    def _tokenize(self, text: str) -> List[str]:
+        """Extracts normalized unigrams and bigrams for lightweight TF-IDF retrieval."""
+        words = [
+            w for w in re.findall(r"[a-z0-9]+", text.lower())
+            if w not in _STOPWORDS and len(w) > 1
+        ]
+        bigrams = [f"{words[i]}_{words[i + 1]}" for i in range(len(words) - 1)]
+        return words + bigrams
+
+    def _idf(self, term: str, total_docs: int) -> float:
+        return math.log((total_docs + 1) / (self._doc_freq.get(term, 0) + 1)) + 1.0
+
+    def _rebuild_index(self) -> None:
+        """Builds an in-memory sparse TF-IDF index over stored chunks."""
+        self._doc_freq = Counter()
+        doc_tfs: List[Counter] = []
+        for rec in self.records:
+            tf = Counter(self._tokenize(rec["text"]))
+            doc_tfs.append(tf)
+            for term in tf:
+                self._doc_freq[term] += 1
+
+        total_docs = len(self.records)
+        self._doc_vecs = []
+        self._doc_norms = []
+        for tf in doc_tfs:
+            vec = {
+                term: (1.0 + math.log(count)) * self._idf(term, total_docs)
+                for term, count in tf.items()
+            }
+            norm = math.sqrt(sum(val * val for val in vec.values())) or 1.0
+            self._doc_vecs.append(vec)
+            self._doc_norms.append(norm)
 
     def _load_db(self) -> List[Dict[str, Any]]:
-        """Loads cached chunks and embeddings from vector_store.json."""
+        """Loads and deduplicates cached text chunks from vector_store.json."""
         if os.path.exists(self.db_file):
             try:
                 with open(self.db_file, "r", encoding="utf-8") as f:
-                    return json.load(f)
+                    raw = json.load(f)
+                seen = set()
+                records = []
+                for rec in raw:
+                    key = (rec.get("source", ""), rec.get("page", 0), rec.get("text", ""))
+                    if key not in seen and key[2]:
+                        seen.add(key)
+                        records.append({
+                            "source": key[0],
+                            "page": key[1],
+                            "text": key[2],
+                        })
+                return records
             except Exception:
                 return []
         return []
@@ -120,52 +166,58 @@ class InsuranceRAG:
         return chunks
 
     def ingest_pdf(self, pdf_path: str) -> int:
-        """Parses, embeds, and stores chunks from the uploaded PDF."""
+        """Parses, deduplicates, indexes, and stores chunks from the uploaded PDF."""
         filename = os.path.basename(pdf_path)
         pages = self.extract_pages(pdf_path)
         chunks = self.chunk_text(pages, source_file=filename)
         if not chunks:
             return 0
 
-        texts = [c["text"] for c in chunks]
-        for idx, (chunk, emb) in enumerate(zip(chunks, self.embed_model.embed(texts, batch_size=4))):
-            self.records.append({
-                "source": chunk["source"],
-                "page": chunk["page"],
-                "text": chunk["text"],
-                "embedding": emb.tolist()
-            })
-            if idx % 32 == 0:
-                gc.collect()
+        existing = {(r["source"], r["page"], r["text"]) for r in self.records}
+        added = 0
+        for chunk in chunks:
+            key = (chunk["source"], chunk["page"], chunk["text"])
+            if key not in existing:
+                existing.add(key)
+                self.records.append({
+                    "source": chunk["source"],
+                    "page": chunk["page"],
+                    "text": chunk["text"],
+                })
+                added += 1
 
-        gc.collect()
+        self._rebuild_index()
         self._save_db()
-        return len(chunks)
-
-    def _cosine_sim(self, v1: List[float], v2: List[float]) -> float:
-        """Computes cosine similarity between two float vectors."""
-        dot = sum(a * b for a, b in zip(v1, v2))
-        norm_a = math.sqrt(sum(a * a for a in v1))
-        norm_b = math.sqrt(sum(b * b for b in v2))
-        if norm_a == 0 or norm_b == 0:
-            return 0.0
-        return dot / (norm_a * norm_b)
+        return added
 
     def retrieve(self, query: str, top_k: int = 5) -> List[Dict[str, Any]]:
-        """Finds top-k most similar chunks using cosine similarity."""
+        """Finds top-k most similar chunks using TF-IDF cosine similarity."""
         if not self.records:
             return []
 
-        query_emb = list(self.embed_model.embed([query]))[0].tolist()
+        total_docs = len(self.records)
+        q_tf = Counter(self._tokenize(query))
+        q_vec = {
+            term: (1.0 + math.log(count)) * self._idf(term, total_docs)
+            for term, count in q_tf.items()
+            if term in self._doc_freq
+        }
+        q_norm = math.sqrt(sum(val * val for val in q_vec.values()))
+        if q_norm == 0:
+            return []
+
         scored = []
-        for rec in self.records:
-            sim = self._cosine_sim(query_emb, rec["embedding"])
-            scored.append({
-                "source": rec["source"],
-                "page": rec["page"],
-                "text": rec["text"],
-                "similarity": sim
-            })
+        for idx, doc_vec in enumerate(self._doc_vecs):
+            dot = sum(weight * doc_vec[term] for term, weight in q_vec.items() if term in doc_vec)
+            if dot > 0:
+                sim = dot / (q_norm * self._doc_norms[idx])
+                rec = self.records[idx]
+                scored.append({
+                    "source": rec["source"],
+                    "page": rec["page"],
+                    "text": rec["text"],
+                    "similarity": sim,
+                })
 
         scored.sort(key=lambda x: x["similarity"], reverse=True)
         return scored[:top_k]
