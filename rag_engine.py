@@ -1,5 +1,6 @@
 import os
 import re
+import gc
 import json
 import math
 from typing import List, Dict, Any, Tuple
@@ -127,14 +128,17 @@ class InsuranceRAG:
             return 0
 
         texts = [c["text"] for c in chunks]
-        for chunk, emb in zip(chunks, self.embed_model.embed(texts, batch_size=16)):
+        for idx, (chunk, emb) in enumerate(zip(chunks, self.embed_model.embed(texts, batch_size=4))):
             self.records.append({
                 "source": chunk["source"],
                 "page": chunk["page"],
                 "text": chunk["text"],
                 "embedding": emb.tolist()
             })
+            if idx % 32 == 0:
+                gc.collect()
 
+        gc.collect()
         self._save_db()
         return len(chunks)
 

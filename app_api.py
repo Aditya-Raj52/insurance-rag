@@ -2,6 +2,7 @@ import os
 import shutil
 from typing import List
 from fastapi import FastAPI, UploadFile, File, HTTPException
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 from rag_engine import InsuranceRAG
@@ -57,7 +58,7 @@ async def ingest_document(file: UploadFile = File(...)):
         with open(temp_path, "wb") as buffer:
             shutil.copyfileobj(file.file, buffer)
 
-        chunk_count = rag.ingest_pdf(temp_path)
+        chunk_count = await run_in_threadpool(rag.ingest_pdf, temp_path)
         return {
             "status": "success",
             "filename": filename,
@@ -78,7 +79,9 @@ async def ask_question(payload: AskRequest):
     if not payload.question.strip():
         raise HTTPException(status_code=400, detail="Question cannot be empty.")
         
-    answer, sources = rag.generate_answer(payload.question, top_k=payload.top_k)
+    answer, sources = await run_in_threadpool(
+        rag.generate_answer, payload.question, payload.top_k
+    )
     return {
         "answer": answer,
         "sources": sources

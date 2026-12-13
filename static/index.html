@@ -96,6 +96,7 @@
     }
 
     .upload-zone {
+      display: block;
       border: 1.5px dashed var(--border);
       border-radius: 10px;
       padding: 18px 14px;
@@ -410,6 +411,18 @@
       el.className = "status";
     }
 
+    async function parseResponsePayload(res) {
+      const text = await res.text();
+      if (!text) {
+        return { detail: `Server returned empty response (HTTP ${res.status})` };
+      }
+      try {
+        return JSON.parse(text);
+      } catch {
+        return { detail: `HTTP ${res.status}: ${text.slice(0, 200)}` };
+      }
+    }
+
     async function refreshHealth() {
       try {
         const res = await fetch("/health");
@@ -473,9 +486,9 @@
 
       try {
         const res = await fetch("/ingest", { method: "POST", body: formData });
-        const data = await res.json();
+        const data = await parseResponsePayload(res);
         if (!res.ok) {
-          throw new Error(data.detail || "Ingestion failed");
+          throw new Error(data.detail || `Ingestion failed (HTTP ${res.status})`);
         }
         setStatus(
           ingestStatus,
@@ -513,9 +526,9 @@
             top_k: Number(topKInput.value)
           })
         });
-        const data = await res.json();
+        const data = await parseResponsePayload(res);
         if (!res.ok) {
-          throw new Error(data.detail || "Request failed");
+          throw new Error(data.detail || `Request failed (HTTP ${res.status})`);
         }
 
         answerText.textContent = data.answer;
