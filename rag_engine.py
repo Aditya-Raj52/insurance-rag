@@ -127,9 +127,7 @@ class InsuranceRAG:
             return 0
 
         texts = [c["text"] for c in chunks]
-        embeddings = list(self.embed_model.embed(texts))
-
-        for chunk, emb in zip(chunks, embeddings):
+        for chunk, emb in zip(chunks, self.embed_model.embed(texts, batch_size=16)):
             self.records.append({
                 "source": chunk["source"],
                 "page": chunk["page"],

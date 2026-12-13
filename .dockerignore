@@ -1,6 +1,0 @@
-.venv/
-.git/
-__pycache__/
-temp_uploads/
-.env
-*.pyc
