@@ -3,12 +3,36 @@ import re
 import json
 import math
 from typing import List, Dict, Any, Tuple
-import fitz  # PyMuPDF
+import pymupdf
 from fastembed import TextEmbedding
-from groq import Groq
+from groq import Groq, AuthenticationError, PermissionDeniedError
+
+
+def load_env_file(env_path: str = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".env")) -> None:
+    """Loads key=value pairs from a local .env file into os.environ when unset."""
+    if not os.path.exists(env_path):
+        return
+    with open(env_path, "r", encoding="utf-8") as f:
+        for raw_line in f:
+            line = raw_line.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            if line.startswith("export "):
+                line = line[len("export "):].strip()
+            key, value = line.split("=", 1)
+            key = key.strip()
+            value = value.strip()
+            if len(value) >= 2 and value[0] == value[-1] and value[0] in ('"', "'"):
+                value = value[1:-1]
+            if key and value and not os.environ.get(key):
+                os.environ[key] = value
+
+
+load_env_file()
 
 class InsuranceRAG:
     def __init__(self, db_file: str = "vector_store.json", similarity_threshold: float = 0.40):
+        load_env_file()
         self.db_file = db_file
         self.similarity_threshold = similarity_threshold
         
@@ -40,7 +64,7 @@ class InsuranceRAG:
 
     def extract_pages(self, pdf_path: str) -> List[Dict[str, Any]]:
         """Extracts page text and closes the file handle for Windows OS file locks."""
-        doc = fitz.open(pdf_path)
+        doc = pymupdf.open(pdf_path)
         pages = []
         for i, page in enumerate(doc):
             raw = page.get_text()
@@ -135,28 +159,65 @@ class InsuranceRAG:
         scored.sort(key=lambda x: x["similarity"], reverse=True)
         return scored[:top_k]
 
-    def _get_best_model(self) -> str:
-        """Dynamically retrieves and selects an active chat model available to your Groq key."""
+    def _get_candidate_models(self) -> List[str]:
+        """Returns an ordered list of active chat models available to your Groq key."""
         priority_order = [
             "llama-3.3-70b-versatile",
+            "openai/gpt-oss-120b",
             "llama-3.1-8b-instant",
+            "openai/gpt-oss-20b",
+            "qwen/qwen3-32b",
+            "qwen/qwen3.8-27b",
+            "meta-llama/llama-4-scout-17b-16e-instruct",
+            "meta-llama/llama-4-maverick-17b-128e-instruct",
             "llama3-70b-8192",
             "llama3-8b-8192",
             "mixtral-8x7b-32768",
-            "gemma2-9b-it"
+            "gemma2-9b-it",
         ]
+        excluded_tokens = (
+            "whisper",
+            "vision",
+            "tts",
+            "orpheus",
+            "guard",
+            "safeguard",
+            "allam",
+            "embed",
+            "rerank",
+            "playai",
+        )
+
+        candidates: List[str] = []
+        preferred = os.getenv("GROQ_MODEL", "").strip()
+        if preferred:
+            candidates.append(preferred)
+
         try:
-            available = [m.id for m in self.groq_client.models.list().data]
-            for candidate in priority_order:
-                if candidate in available:
-                    return candidate
-            # Pick first available non-whisper, non-vision text model
-            text_candidates = [m for m in available if "whisper" not in m and "vision" not in m]
-            if text_candidates:
-                return text_candidates[0]
-            return available[0]
+            available = [
+                m.id for m in self.groq_client.models.list().data
+                if getattr(m, "active", True)
+            ]
+            for model_id in priority_order:
+                if model_id in available and model_id not in candidates:
+                    candidates.append(model_id)
+
+            for model_id in available:
+                lower_id = model_id.lower()
+                if any(tok in lower_id for tok in excluded_tokens):
+                    continue
+                if model_id not in candidates:
+                    candidates.append(model_id)
         except Exception:
-            return "llama3-8b-8192"
+            pass
+
+        if not candidates:
+            candidates.extend(["openai/gpt-oss-120b", "llama-3.1-8b-instant"])
+        return candidates
+
+    def _get_best_model(self) -> str:
+        """Selects the highest-priority active chat model available to your Groq key."""
+        return self._get_candidate_models()[0]
 
     def generate_answer(self, question: str, top_k: int = 5) -> Tuple[str, List[Dict[str, Any]]]:
         """Retrieves matching context chunks and queries the Groq LLM."""
@@ -182,18 +243,27 @@ class InsuranceRAG:
         )
 
         user_content = f"Context:\n{context_str}\n\nQuestion: {question}"
-        model_name = self._get_best_model()
+        candidate_models = self._get_candidate_models()
+        last_error = "No candidate models available."
+        last_model = candidate_models[0]
 
-        try:
-            chat_completion = self.groq_client.chat.completions.create(
-                messages=[
-                    {"role": "system", "content": system_instruction},
-                    {"role": "user", "content": user_content}
-                ],
-                model=model_name,
-                temperature=0.0,
-                max_tokens=600
-            )
-            return chat_completion.choices[0].message.content.strip(), retrieved
-        except Exception as e:
-            return f"Error contacting Groq API ({model_name}): {str(e)}", retrieved
+        for model_name in candidate_models:
+            last_model = model_name
+            try:
+                chat_completion = self.groq_client.chat.completions.create(
+                    messages=[
+                        {"role": "system", "content": system_instruction},
+                        {"role": "user", "content": user_content}
+                    ],
+                    model=model_name,
+                    temperature=0.0,
+                    max_tokens=600
+                )
+                return chat_completion.choices[0].message.content.strip(), retrieved
+            except (AuthenticationError, PermissionDeniedError) as e:
+                return f"Error contacting Groq API ({model_name}): {str(e)}", retrieved
+            except Exception as e:
+                last_error = str(e)
+                continue
+
+        return f"Error contacting Groq API ({last_model}): {last_error}", retrieved
